@@ -72,3 +72,13 @@ pasan solas otra vez al entrar), y hay que volver a poner la contraseña de plan
   ninguna contraseña más durante ese rato. Si se filtra: cambiarla y quitar el acceso a lo que no se reconozca.
 - Un usuario de oficina que no es administrador sigue pudiendo leer los PIN de planta por la API.
 - Los PIN siguen guardados sin cifrar en la base de datos (ya no salen de ella hacia las tablets).
+
+## Incidencias (soporte técnico)
+
+Solo en pruebas. Hace falta aplicar `pruebas/sql/04_incidencias.sql` (después de `03_seguridad.sql`; el workflow «Aplicar SQL a PRUEBAS» ya los aplica por orden).
+
+- **Quién la envía** (Oficina: «Informar de un problema» arriba y enlace «Avisar de este error» en los avisos rojos; Planta: «Avisar de un problema» en la cabecera y el mismo enlace en los errores): escribe qué pasó y, si quiere, adjunta o pega una captura (se reduce a ≤1280 px).
+- **Se adjunta sola**: pantalla, dispositivo, versión, conexión, últimos avisos y errores del navegador, y el contexto (en Producción: parte, líneas, catálogo; en Planta: cola pendiente, operaciones con error, turno).
+- **Quién la ve**: solo quien la envió (en Planta, la tablet) y los administradores. Lo garantiza la seguridad de la base de datos (RLS), por eso solo es fiable cuando `03_seguridad.sql` está aplicado.
+- **Administrador** (Oficina → Incidencias): estado (nueva, en revisión, resuelta, no es posible, necesito más datos), respuesta, «Copiar informe» y borrar. Quien la envió ve el estado y la respuesta, y puede añadir información cuando se le piden más datos.
+- Sin red, la incidencia se guarda en el dispositivo y se envía sola al volver la conexión.
