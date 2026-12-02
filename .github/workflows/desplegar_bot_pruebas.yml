@@ -1,0 +1,44 @@
+name: Desplegar asistente de soporte (PRUEBAS)
+
+# Publica la función «soporte-bot» SOLO en el proyecto de PRUEBAS de Supabase y guarda en ella la clave de Anthropic.
+# Necesita dos secretos en GitHub (Settings → Secrets and variables → Actions):
+#   SUPABASE_ACCESS_TOKEN  (token personal de Supabase: supabase.com/dashboard/account/tokens)
+#   ANTHROPIC_API_KEY      (clave de la API de Anthropic)
+# Se lanza a mano desde la pestaña Actions.
+on:
+  workflow_dispatch:
+
+env:
+  PROYECTO_PRUEBAS: iqxstbjqjycsmlpdpwza
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar secretos
+        env:
+          T: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          K: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          [ -n "$T" ] || { echo "Falta el secreto SUPABASE_ACCESS_TOKEN" >&2; exit 1; }
+          [ -n "$K" ] || { echo "Falta el secreto ANTHROPIC_API_KEY" >&2; exit 1; }
+          [ "$PROYECTO_PRUEBAS" != "kmfdywyeesybqqfmfxys" ] || { echo "El destino es el proyecto REAL. No se despliega." >&2; exit 1; }
+
+      - name: Generar la documentación del asistente
+        run: python3 pruebas/bot/build_conocimiento.py
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Guardar la clave y publicar la función
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          cd pruebas
+          supabase secrets set ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" --project-ref "$PROYECTO_PRUEBAS"
+          supabase functions deploy soporte-bot --project-ref "$PROYECTO_PRUEBAS" --use-api
+          echo "Listo: función soporte-bot publicada en PRUEBAS."
