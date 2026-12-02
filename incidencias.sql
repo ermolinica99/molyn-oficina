@@ -54,3 +54,11 @@ begin
 end $$;
 grant select, insert, update, delete on incidencias, incidencia_mensajes to anon;
 grant usage, select on sequence incidencias_id_seq, incidencia_mensajes_id_seq to anon;
+
+-- ------------------------------------------------------------
+--  Quién gestiona las incidencias (sección «Incidencias» con contador, responder, cambiar estado, borrar):
+--  solo los usuarios de Oficina con soporte = true. El resto solo puede enviar y ver las suyas.
+--  Sustituye el email por el tuyo (el de tu usuario de Oficina) y ejecuta esta línea:
+-- ------------------------------------------------------------
+alter table usuarios_oficina add column if not exists soporte boolean not null default false;
+-- update usuarios_oficina set soporte = true where lower(email) = lower('TU_EMAIL_DE_OFICINA');
