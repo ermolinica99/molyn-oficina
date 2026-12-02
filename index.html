@@ -1524,6 +1524,7 @@ function nav(v){
     toast('No tienes permisos para abrir esta sección','err');
     v='dash';
   }
+  if(v==='inc' && !(Auth.user&&Auth.user.soporte===true)){ v='dash'; }
   const todas=['dash','prod','partes','ot','inv','rec','catalogo','est','prodv','tsku','inf','apr','inc','alta','pers',...CONF_SUBVIEWS];
   todas.forEach(k=>{
     const vw=document.getElementById('view-'+k); if(vw)vw.style.display=(v===k?'block':'none');
@@ -4730,6 +4731,7 @@ const Auth = {
     const av=document.querySelector('.top .user .av'), nm=document.querySelector('.top .user span');
     if(av)av.textContent=(u.nombre||u.email||'OF').slice(0,2).toUpperCase();
     if(nm)nm.textContent=(u.nombre||u.email)+(u.rol==='administrador'?' · Admin':'');
+    const nInc=document.getElementById('navInc'); if(nInc) nInc.style.display=(u.soporte===true)?'flex':'none';
     ['navConf','navApr','navAlta','navPers','navInf'].forEach(id=>{
       const el=document.getElementById(id);
       if(el)el.style.display=this.esAdmin()?'flex':'none';
@@ -5859,7 +5861,8 @@ window.addEventListener('online',()=>Soporte.enviarPendientes());
 
 Soporte.init({
   origen:'oficina', grande:false,
-  esAdmin:()=>Auth.esAdmin(),
+  // gestiona las incidencias solo quien tiene la marca «soporte» en su usuario (ver incidencias.sql), no todos los administradores
+  esAdmin:()=>!!(Auth.user&&Auth.user.soporte===true),
   clave:()=>'o:'+(Auth.user?(Auth.user.email||Auth.user.id):'?'),
   autor:()=>Auth.user?(Auth.user.nombre||Auth.user.email):null,
   pantalla:()=>{ const v=[...document.querySelectorAll('.content')].find(x=>x.style.display!=='none'); return v?v.id.replace('view-',''):''; },
