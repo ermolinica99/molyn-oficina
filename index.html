@@ -2513,6 +2513,8 @@ const OT = {
       this.rows=ords.map(o=>({ot:o.ot,sku:o.sku,nombre:o.nombre,cant:o.cantidad,
         estado:o.estado||'abierta',
         pend:(cont[o.ot]||{}).pend||0,stock:(cont[o.ot]||{}).stock||0,
+        // fabricadas = todas las que ya han salido de fabricación (en stock + ya consumidas) = total − pendientes
+        fab:Math.max(0,(Number(o.cantidad)||0)-((cont[o.ot]||{}).pend||0)),
         prog:(String(o.sku||'').match(/^N\d{3}/)||[''])[0],
         lanzada:o.lanzada_at,cerrada:o.cerrada_at,parte_ref:o.parte_ref||null}));
       // rellenar el selector de programas
@@ -2553,7 +2555,7 @@ const OT = {
     if(prog)rs=rs.filter(r=>r.prog===prog);
     if(fecha)rs=rs.filter(r=>{ const d=r.lanzada||r.cerrada; return d && ymdLocal(new Date(d))===fecha; });
     const {col,dir}=this.orden, k=dir==='asc'?1:-1;
-    const val={ot:r=>String(r.ot), sku:r=>String(r.sku||''), estado:r=>String(r.estado||''), stock:r=>r.stock, pend:r=>r.pend, cant:r=>Number(r.cant)||0,
+    const val={ot:r=>String(r.ot), sku:r=>String(r.sku||''), estado:r=>String(r.estado||''), fab:r=>r.fab, pend:r=>r.pend, cant:r=>Number(r.cant)||0,
       parte:r=>String(r.parte_ref||''), lanzada:r=>r.lanzada?new Date(r.lanzada).getTime():null}[col]||(r=>String(r.ot));
     return rs.sort((a,b)=>{
       const x=val(a), y=val(b);
@@ -2571,12 +2573,12 @@ const OT = {
       :this.estado==='todas'?this.rows:this.rows.filter(r=>r.estado===this.estado);
     const nOT=base.length;
     const udsPend=base.reduce((s,r)=>s+r.pend,0);
-    const udsFab=base.reduce((s,r)=>s+r.stock,0);
+    const udsFab=base.reduce((s,r)=>s+r.fab,0);
     const kpi=(v,l,c)=>`<div class="card" style="margin:0;padding:16px 18px"><div style="font-family:'JetBrains Mono',monospace;font-size:28px;font-weight:800;color:${c}">${v}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${l}</div></div>`;
     $('#otKpis').innerHTML=
       kpi(nOT,'Órdenes '+({abierta:'abiertas',cerrada:'cerradas',anulada:'anuladas',todas:'en total'}[this.estado]),'var(--ink)')+
       kpi(udsPend,'Unidades pendientes','var(--blue)')+
-      kpi(udsFab,'Unidades en stock','var(--green)')+
+      kpi(udsFab,'Unidades fabricadas','var(--green)')+
       kpi(rs.length,'Mostradas con los filtros','var(--terra)');
 
     // ---- barra de acciones según selección ----
@@ -2603,7 +2605,7 @@ const OT = {
           ${conSel?`<th style="padding:11px 14px;width:36px"><input type="checkbox" id="otAll" ${todasMarcadas?'checked':''} onchange="OT.toggleAll(this.checked)" style="width:16px;height:16px;accent-color:var(--terra)"></th>`:'<th style="width:8px"></th>'}
           <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;" onclick="OT.ordenarPor('ot')" title="Ordenar por OT">OT${OT.flecha('ot')}</th><th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;" onclick="OT.ordenarPor('sku')" title="Ordenar por Núcleo">Núcleo${OT.flecha('sku')}</th>
           <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('estado')" title="Ordenar por Estado">Estado${OT.flecha('estado')}</th>
-          <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('stock')" title="Ordenar por Fabr.">Fabr.${OT.flecha('stock')}</th><th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('pend')" title="Ordenar por Pend.">Pend.${OT.flecha('pend')}</th>
+          <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('fab')" title="Ordenar por Fabricadas">Fabricadas${OT.flecha('fab')}</th><th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('pend')" title="Ordenar por Pendientes">Pendientes${OT.flecha('pend')}</th>
           <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('cant')" title="Ordenar por Total">Total${OT.flecha('cant')}</th>
           <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;" onclick="OT.ordenarPor('parte')" title="Ordenar por Parte">Parte${OT.flecha('parte')}</th>
           <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;" onclick="OT.ordenarPor('lanzada')" title="Ordenar por Lanzada">Lanzada${OT.flecha('lanzada')}</th>
@@ -2615,7 +2617,7 @@ const OT = {
           <td style="padding:9px 14px;font-family:'JetBrains Mono',monospace;font-weight:700">${esc(r.ot)}</td>
           <td style="padding:9px 14px"><div style="font-family:'JetBrains Mono',monospace;font-size:12px">${esc(r.sku)}</div><div style="font-size:11px;color:var(--muted)">${esc(r.nombre||'')}</div></td>
           <td style="padding:9px 14px;text-align:center">${estBadge(r.estado)}</td>
-          <td style="padding:9px 14px;text-align:center;font-family:'JetBrains Mono',monospace;color:var(--green);font-weight:700">${r.stock}</td>
+          <td style="padding:9px 14px;text-align:center;font-family:'JetBrains Mono',monospace;color:var(--green);font-weight:700">${r.fab}</td>
           <td style="padding:9px 14px;text-align:center;font-family:'JetBrains Mono',monospace;color:var(--blue);font-weight:700">${r.pend}</td>
           <td style="padding:9px 14px;text-align:center;font-family:'JetBrains Mono',monospace;color:var(--muted)">${r.cant}</td>
           <td style="padding:9px 14px">${r.parte_ref?`<span onclick="event.stopPropagation();irAParte('${esc(r.parte_ref)}')" style="cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;color:var(--terra);background:var(--surf2);padding:4px 9px;border-radius:20px">${esc(r.parte_ref)}</span>`:'<span style="color:var(--muted);font-size:12px">—</span>'}</td>
