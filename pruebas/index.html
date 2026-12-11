@@ -369,6 +369,7 @@ body{font-family:'Work Sans',system-ui,sans-serif;background:var(--bg);color:var
         <div><div class="h1">Dashboard</div><div class="h1sub">Estado de stock y reposición por programa</div></div>
         <div style="flex:1"></div><div class="seg" id="dashVista" style="margin-bottom:14px"></div>
       </div>
+      <div id="dashAtasc"></div>
       <div id="kpis" class="kpis"></div>
       <div id="progs"></div>
       <div id="mapa"></div>
@@ -438,6 +439,8 @@ body{font-family:'Work Sans',system-ui,sans-serif;background:var(--bg);color:var
         <button class="chip" onclick="OT.reload()" style="background:var(--surf2);color:var(--ink)">↻ Actualizar</button>
       </div>
 
+      <div id="otAtasc" style="margin-top:12px"></div>
+
       <!-- KPIs -->
       <div id="otKpis" style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0"></div>
 
@@ -447,6 +450,7 @@ body{font-family:'Work Sans',system-ui,sans-serif;background:var(--bg);color:var
         <button onclick="OT.setEstado('cerrada')">Cerradas</button>
         <button onclick="OT.setEstado('anulada')">Anuladas</button>
         <button onclick="OT.setEstado('todas')">Todas</button>
+        <button id="otTabAtasc" onclick="OT.setEstado('atascadas')" style="color:var(--red)">⚠ Sin fabricar +7 d</button>
       </div>
 
       <!-- filtros -->
@@ -463,6 +467,7 @@ body{font-family:'Work Sans',system-ui,sans-serif;background:var(--bg);color:var
         <div style="flex:1"></div>
         <button class="chip" style="background:var(--green)" onclick="OT.accion('fabricar')">Fabricar</button>
         <button class="chip" style="background:var(--ink)" onclick="OT.accion('cerrar')">Cerrar</button>
+        <button class="chip" style="background:var(--amber,#8A5E12)" onclick="OT.revisarSel()" title="Sigue en curso: no avisar de estas OT durante 7 días (con una nota)">Revisada, sigue en curso</button>
         <button class="chip" style="background:var(--terra)" onclick="OT.ajustarSel()" title="Quitar unidades pendientes que no se van a fabricar (p. ej. lanzada con 19 y salieron 18)">Ajustar cantidad</button>
         <button class="chip" style="background:var(--blue)" onclick="OT.accion('qr')">Reimprimir QR</button>
         <button class="chip" style="background:var(--red)" onclick="OT.accion('anular')">Anular</button>
@@ -2517,7 +2522,8 @@ const OT = {
         // fabricadas = todas las que ya han salido de fabricación (en stock + ya consumidas) = total − pendientes
         fab:Math.max(0,(Number(o.cantidad)||0)-((cont[o.ot]||{}).pend||0)),
         prog:(String(o.sku||'').match(/^N\d{3}/)||[''])[0],
-        lanzada:o.lanzada_at,cerrada:o.cerrada_at,parte_ref:o.parte_ref||null}));
+        lanzada:o.lanzada_at,cerrada:o.cerrada_at,parte_ref:o.parte_ref||null,
+        revisada_hasta:o.revisada_hasta||null,revisada_nota:o.revisada_nota||null}));
       // rellenar el selector de programas
       const progs=[...new Set(this.rows.map(r=>r.prog).filter(Boolean))].sort();
       const selP=$('#otProg');
@@ -2531,7 +2537,7 @@ const OT = {
   setEstado(est){
     this.estado=est;
     document.querySelectorAll('#otTabs button').forEach((b,i)=>{
-      b.classList.toggle('on', ['abierta','cerrada','anulada','todas'][i]===est);
+      b.classList.toggle('on', ['abierta','cerrada','anulada','todas','atascadas'][i]===est);
     });
     this.sel.clear();
     this.paint();
@@ -2551,6 +2557,7 @@ const OT = {
     let rs=this.rows;
     // estado (las abiertas ocultan las que ya no tienen pendientes)
     if(this.estado==='abierta') rs=rs.filter(r=>r.estado==='abierta' && r.pend>0);
+    else if(this.estado==='atascadas') rs=rs.filter(r=>Atasc.map[r.ot]);
     else if(this.estado!=='todas') rs=rs.filter(r=>r.estado===this.estado);
     if(q)rs=rs.filter(r=>String(r.ot).toLowerCase().includes(q)||(r.sku||'').toLowerCase().includes(q)||(r.nombre||'').toLowerCase().includes(q));
     if(prog)rs=rs.filter(r=>r.prog===prog);
@@ -2571,13 +2578,14 @@ const OT = {
 
     // ---- KPIs (sobre el estado actual, sin filtros de búsqueda) ----
     const base=this.estado==='abierta'?this.rows.filter(r=>r.estado==='abierta'&&r.pend>0)
+      :this.estado==='atascadas'?this.rows.filter(r=>Atasc.map[r.ot])
       :this.estado==='todas'?this.rows:this.rows.filter(r=>r.estado===this.estado);
     const nOT=base.length;
     const udsPend=base.reduce((s,r)=>s+r.pend,0);
     const udsFab=base.reduce((s,r)=>s+r.fab,0);
     const kpi=(v,l,c)=>`<div class="card" style="margin:0;padding:16px 18px"><div style="font-family:'JetBrains Mono',monospace;font-size:28px;font-weight:800;color:${c}">${v}</div><div style="font-size:12px;color:var(--muted);margin-top:2px">${l}</div></div>`;
     $('#otKpis').innerHTML=
-      kpi(nOT,'Órdenes '+({abierta:'abiertas',cerrada:'cerradas',anulada:'anuladas',todas:'en total'}[this.estado]),'var(--ink)')+
+      kpi(nOT,'Órdenes '+({abierta:'abiertas',cerrada:'cerradas',anulada:'anuladas',todas:'en total',atascadas:'sin fabricar +7 d'}[this.estado]),'var(--ink)')+
       kpi(udsPend,'Unidades pendientes','var(--blue)')+
       kpi(udsFab,'Unidades fabricadas','var(--green)')+
       kpi(rs.length,'Mostradas con los filtros','var(--terra)');
@@ -2596,7 +2604,7 @@ const OT = {
     const estBadge=e=>{ const m={abierta:['#E4EDF0','var(--blue)','Abierta'],cerrada:['#E4EDE6','var(--green)','Cerrada'],anulada:['#F7E1DC','var(--red)','Anulada']}[e]||['#EDEAE2','var(--muted)',e];
       return `<span style="font-size:10px;font-weight:700;padding:3px 9px;border-radius:20px;background:${m[0]};color:${m[1]};text-transform:uppercase;letter-spacing:.3px">${m[2]}</span>`; };
     // ¿mostrar checkbox? solo en abiertas (las cerradas/anuladas no se accionan)
-    const conSel=(this.estado==='abierta');
+    const conSel=(this.estado==='abierta'||this.estado==='atascadas');
     const visibles=rs.map(r=>r.ot);
     const todasMarcadas=conSel && visibles.length>0 && visibles.every(ot=>this.sel.has(ot));
 
@@ -2615,7 +2623,7 @@ const OT = {
           const marcada=this.sel.has(r.ot);
           return `<tr style="border-bottom:1px solid var(--border);${marcada?'background:#F5E7DF':''};cursor:${conSel?'pointer':'default'}" ${conSel?`onclick="OT.rowClick(event,'${esc(r.ot)}')"`:''}>
           ${conSel?`<td style="padding:9px 14px"><input type="checkbox" class="otchk" ${marcada?'checked':''} onclick="event.stopPropagation();OT.toggle('${esc(r.ot)}',this.checked)" style="width:16px;height:16px;accent-color:var(--terra)"></td>`:'<td></td>'}
-          <td style="padding:9px 14px;font-family:'JetBrains Mono',monospace;font-weight:700">${esc(r.ot)}</td>
+          <td style="padding:9px 14px;font-family:'JetBrains Mono',monospace;font-weight:700">${esc(r.ot)}${Atasc.map[r.ot]?`<div style="font-family:inherit;font-size:10px;color:var(--red);font-weight:700;margin-top:2px">⚠ ${esc(Atasc.nota(r.ot))}</div>`:(r.revisada_hasta&&new Date(r.revisada_hasta)>new Date()?`<div style="font-family:inherit;font-size:10px;color:var(--muted);font-weight:600;margin-top:2px">Revisada${r.revisada_nota?': '+esc(r.revisada_nota):''}</div>`:'')}</td>
           <td style="padding:9px 14px"><div style="font-family:'JetBrains Mono',monospace;font-size:12px">${esc(r.sku)}</div><div style="font-size:11px;color:var(--muted)">${esc(r.nombre||'')}</div></td>
           <td style="padding:9px 14px;text-align:center">${estBadge(r.estado)}</td>
           <td style="padding:9px 14px;text-align:center;font-family:'JetBrains Mono',monospace;color:var(--green);font-weight:700">${r.fab}</td>
@@ -2636,6 +2644,19 @@ const OT = {
   },
 
   selected(){ return this.rows.filter(r=>this.sel.has(r.ot)); },
+
+  // «Revisada, sigue en curso»: no se vuelve a avisar de estas OT durante 7 días; queda una nota con el motivo
+  async revisarSel(){
+    const sel=this.selected();
+    if(!sel.length){ toast('Selecciona al menos una OT','err'); return; }
+    const nota=prompt('Revisada ('+sel.length+' OT): ¿por qué sigue en curso? (por ejemplo: espera material)\n\nNo se volverá a avisar de ellas durante 7 días.','');
+    if(nota===null) return;
+    const hasta=new Date(Date.now()+7*86400000).toISOString();
+    try{
+      for(const o of sel) chk(await sb.from('ordenes').update({revisada_hasta:hasta,revisada_nota:(nota||'').trim()||null}).eq('ot',o.ot));
+      toast('✓ Marcada como revisada hasta dentro de 7 días','ok'); this.sel.clear(); await this.reload(); Atasc.check(true);
+    }catch(e){ toast('No se pudo guardar'+(/revisada/.test(e.message||'')?': falta ejecutar ordenes_revisada.sql':': '+(e.message||e)),'err'); }
+  },
 
   // ---- ajustar la cantidad de UNA OT: elegir qué unidades pendientes sobran ----
   ajustarSel(){
@@ -5045,6 +5066,77 @@ const Est={
 // ============================================================
 //  AVISOS: peticiones de planta pendientes (aviso flotante + contador en Aprobaciones)
 // ============================================================
+// ============================================================
+//  OT SIN FABRICAR (aviso de OT "en el limbo")
+// ============================================================
+// Una OT abierta con unidades pendientes se considera atascada cuando lleva más de 7 días sin fabricar nada:
+// contados desde la última unidad fabricada o, si no se ha fabricado ninguna, desde que se lanzó. Se avisa a todo
+// Oficina (insignia en «Órdenes de trabajo», tarjeta en el Dashboard y un panel). Quien la revisa puede marcarla
+// «Revisada, sigue en curso» con una nota: no vuelve a avisar hasta 7 días después (ordenes_revisada.sql).
+const Atasc = {
+  DIAS:7, map:{}, lista:[], ts:0, vistos:new Set(), cerrado:false, timer:null,
+  start(){ if(this.timer) return; this.check(true); this.timer=setInterval(()=>this.check(true),300000); },
+  nota(ot){ const d=this.map[ot]; if(!d) return ''; return d.sinFab?'Sin fabricar nada desde hace '+d.dias+' días':'Sin fabricar desde hace '+d.dias+' días'; },
+  async check(force){
+    if(!force && Date.now()-this.ts<60000) return;
+    this.ts=Date.now();
+    try{
+      const lim=Date.now()-this.DIAS*86400000;
+      let ords;
+      try{ ords=await selectWhere('ordenes','ot,sku,nombre,cantidad,lanzada_at,estado,revisada_hasta',q=>q.eq('estado','abierta')); }
+      catch(e){ ords=await selectWhere('ordenes','ot,sku,nombre,cantidad,lanzada_at,estado',q=>q.eq('estado','abierta')); }   // aún sin ordenes_revisada.sql
+      const pend=await selectWhere('unidades','ot,estado',q=>q.eq('estado','pendiente'));
+      const np={}; pend.forEach(u=>{ np[u.ot]=(np[u.ot]||0)+1; });
+      const cand=ords.filter(o=>np[o.ot]>0 && o.lanzada_at && new Date(o.lanzada_at).getTime()<lim);
+      const ult={}, ots=cand.map(o=>o.ot);
+      for(let i=0;i<ots.length;i+=40){
+        const ch=ots.slice(i,i+40);
+        const fs=await selectWhere('unidades','ot,fabricada_at',q=>q.in('ot',ch).not('fabricada_at','is',null));
+        fs.forEach(u=>{ const t=new Date(u.fabricada_at).getTime(); if(!ult[u.ot]||t>ult[u.ot]) ult[u.ot]=t; });
+      }
+      const ahora=Date.now(), map={}, lista=[];
+      cand.forEach(o=>{
+        if(o.revisada_hasta && new Date(o.revisada_hasta).getTime()>ahora) return;
+        const ref=ult[o.ot]||new Date(o.lanzada_at).getTime();
+        if(ref>=lim) return;
+        const d={ot:o.ot,sku:o.sku,nombre:o.nombre,pend:np[o.ot],cant:o.cantidad,dias:Math.floor((ahora-ref)/86400000),sinFab:!ult[o.ot]};
+        map[o.ot]=d; lista.push(d);
+      });
+      lista.sort((a,b)=>b.dias-a.dias);
+      this.map=map; this.lista=lista;
+      if(lista.some(d=>!this.vistos.has(d.ot))) this.cerrado=false;
+      this.pintar();
+      if(document.getElementById('view-ot').style.display!=='none' && typeof OT!=='undefined' && OT.rows.length) OT.paint();
+    }catch(e){}
+  },
+  ver(){ nav('ot'); OT.setEstado('atascadas'); this.cerrar(); },
+  cerrar(){ this.lista.forEach(d=>this.vistos.add(d.ot)); this.cerrado=true; this.pintar(); },
+  pintar(){
+    const n=this.lista.length;
+    // insignia en el menú
+    const nb=$('#navOT'); let bd=$('#atascBadge');
+    if(nb && !bd){ bd=document.createElement('span'); bd.id='atascBadge'; bd.title='OT sin fabricar desde hace más de 7 días'; bd.style.cssText='margin-left:auto;background:var(--red);color:#fff;border-radius:20px;font-size:11px;font-weight:800;padding:2px 8px'; nb.appendChild(bd); }
+    if(bd){ bd.textContent=n; bd.style.display=n?'':'none'; }
+    // tarjeta (Dashboard y Órdenes de trabajo)
+    const html=n?`<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#FBEAE5;border:1px solid #E8B7A8;border-left:4px solid var(--red);border-radius:10px;padding:11px 16px;margin-bottom:14px">
+        <div style="flex:1;min-width:220px;font-size:14px"><b style="color:var(--red)">⚠ ${n} OT llevan más de ${this.DIAS} días sin fabricar</b><div style="font-size:12px;color:var(--ink2);margin-top:2px">Revísalas: fabrícalas, ajusta la cantidad, anúlalas o márcalas como «revisada» si siguen en curso.</div></div>
+        <button class="chip" style="background:var(--red)" onclick="Atasc.ver()">Revisar</button></div>`:'';
+    ['dashAtasc','otAtasc'].forEach(id=>{ const el=document.getElementById(id); if(el) el.innerHTML=html; });
+    const tab=$('#otTabAtasc'); if(tab) tab.textContent='⚠ Sin fabricar +'+this.DIAS+' d'+(n?' ('+n+')':'');
+    // panel flotante (una vez; vuelve a salir si aparece alguna OT nueva)
+    let el=$('#atascPanel');
+    if(!n || this.cerrado){ if(el) el.remove(); return; }
+    if(!el){ el=document.createElement('div'); el.id='atascPanel';
+      el.style.cssText='position:fixed;right:20px;bottom:20px;z-index:1300;background:#fff;border:2px solid var(--red);border-radius:14px;padding:12px 14px;box-shadow:0 12px 40px rgba(0,0,0,.22);width:340px;max-width:calc(100vw - 40px);font-size:13px';
+      document.body.appendChild(el); }
+    el.innerHTML=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:14px;color:var(--red)">OT sin fabricar (${n})</b>
+        <button onclick="Atasc.cerrar()" title="Ocultar hasta que aparezca otra" style="margin-left:auto;border:none;background:none;font-size:20px;cursor:pointer;color:var(--muted);line-height:1">×</button></div>
+      ${this.lista.slice(0,4).map(d=>`<div style="padding:7px 0;border-top:1px solid var(--border)"><b style="font-family:'JetBrains Mono',monospace">${esc(d.ot)}</b> · ${esc(d.nombre||d.sku||'')}<div style="font-size:11px;color:var(--muted)">${d.pend} de ${d.cant} pendientes · ${esc(this.nota(d.ot))}</div></div>`).join('')}
+      ${n>4?`<div style="font-size:11px;color:var(--muted);padding-top:6px">y ${n-4} más…</div>`:''}
+      <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:6px;text-align:right"><a href="#" onclick="event.preventDefault();Atasc.ver()" style="color:var(--red);font-weight:700">Revisarlas →</a></div>`;
+  }
+};
+
 const Avisos = {
   rows:[], vistos:new Set(), cerrado:false, timer:null, users:null, puestos:null,
   start(){ if(this.timer) return; this.check(); this.timer=setInterval(()=>this.check(),30000); },
@@ -5768,6 +5860,7 @@ async function boot(){
     $('#conn').innerHTML='<b>Conectado</b>'+Object.keys(MET).length+' núcleos';
     render();
     Avisos.start(); // peticiones de planta pendientes
+    Atasc.start();  // OT sin fabricar desde hace más de 7 días
   }catch(e){
     $('#conn').innerHTML='<b>Error de conexión</b>'+esc(e.message||'');
     $('#grid').innerHTML='<div class="vacio">Error al cargar: '+esc(e.message||e)+'</div>';
