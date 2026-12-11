@@ -2492,7 +2492,13 @@ const Partes = {
 //  ÓRDENES DE TRABAJO
 // ============================================================
 const OT = {
-  rows:[], sel:new Set(), estado:'abierta',
+  rows:[], sel:new Set(), estado:'abierta', orden:{col:'ot',dir:'desc'},
+
+  // ordenar la tabla pulsando una cabecera (otra vez para invertir). Por defecto: OT más nueva primero
+  ordenarPor(col){
+    this.orden = this.orden.col===col ? {col,dir:this.orden.dir==='asc'?'desc':'asc'} : {col,dir:(col==='lanzada'||col==='ot')?'asc':'desc'};
+    this.paint();
+  },
 
   async reload(){
     $('#otTabla').innerHTML='<div class="loading">Cargando órdenes…</div>';
@@ -2533,6 +2539,8 @@ const OT = {
     this.paint();
   },
 
+  flecha(col){ return this.orden.col===col ? (this.orden.dir==='asc'?' ▲':' ▼') : '<span style="color:#bbb"> ↕</span>'; },
+
   // filtra las filas según estado + buscador + programa + fecha
   filtradas(){
     const q=($('#otSearch').value||'').toLowerCase().trim();
@@ -2545,7 +2553,15 @@ const OT = {
     if(q)rs=rs.filter(r=>String(r.ot).toLowerCase().includes(q)||(r.sku||'').toLowerCase().includes(q)||(r.nombre||'').toLowerCase().includes(q));
     if(prog)rs=rs.filter(r=>r.prog===prog);
     if(fecha)rs=rs.filter(r=>{ const d=r.lanzada||r.cerrada; return d && ymdLocal(new Date(d))===fecha; });
-    return rs.sort((a,b)=>String(b.ot).localeCompare(String(a.ot)));
+    const {col,dir}=this.orden, k=dir==='asc'?1:-1;
+    const val={ot:r=>String(r.ot), sku:r=>String(r.sku||''), estado:r=>String(r.estado||''), stock:r=>r.stock, pend:r=>r.pend, cant:r=>Number(r.cant)||0,
+      parte:r=>String(r.parte_ref||''), lanzada:r=>r.lanzada?new Date(r.lanzada).getTime():null}[col]||(r=>String(r.ot));
+    return rs.sort((a,b)=>{
+      const x=val(a), y=val(b);
+      if(x===null&&y===null) return 0; if(x===null) return 1; if(y===null) return -1;   // sin fecha, siempre al final
+      const c=(typeof x==='number')?x-y:String(x).localeCompare(String(y),'es',{numeric:true});
+      return c?c*k:String(a.ot).localeCompare(String(b.ot),'es',{numeric:true})*k;
+    });
   },
 
   paint(){
@@ -2586,12 +2602,12 @@ const OT = {
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;min-width:640px">
         <thead><tr style="background:var(--surf2);text-align:left">
           ${conSel?`<th style="padding:11px 14px;width:36px"><input type="checkbox" id="otAll" ${todasMarcadas?'checked':''} onchange="OT.toggleAll(this.checked)" style="width:16px;height:16px;accent-color:var(--terra)"></th>`:'<th style="width:8px"></th>'}
-          <th style="padding:11px 14px">OT</th><th style="padding:11px 14px">Núcleo</th>
-          <th style="padding:11px 14px;text-align:center">Estado</th>
-          <th style="padding:11px 14px;text-align:center">Fabr.</th><th style="padding:11px 14px;text-align:center">Pend.</th>
-          <th style="padding:11px 14px;text-align:center">Total</th>
-          <th style="padding:11px 14px">Parte</th>
-          <th style="padding:11px 14px">Lanzada</th>
+          <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;" onclick="OT.ordenarPor('ot')" title="Ordenar por OT">OT${OT.flecha('ot')}</th><th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;" onclick="OT.ordenarPor('sku')" title="Ordenar por Núcleo">Núcleo${OT.flecha('sku')}</th>
+          <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('estado')" title="Ordenar por Estado">Estado${OT.flecha('estado')}</th>
+          <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('stock')" title="Ordenar por Fabr.">Fabr.${OT.flecha('stock')}</th><th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('pend')" title="Ordenar por Pend.">Pend.${OT.flecha('pend')}</th>
+          <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;text-align:center;" onclick="OT.ordenarPor('cant')" title="Ordenar por Total">Total${OT.flecha('cant')}</th>
+          <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;" onclick="OT.ordenarPor('parte')" title="Ordenar por Parte">Parte${OT.flecha('parte')}</th>
+          <th style="padding:11px 14px;cursor:pointer;user-select:none;white-space:nowrap;" onclick="OT.ordenarPor('lanzada')" title="Ordenar por Lanzada">Lanzada${OT.flecha('lanzada')}</th>
         </tr></thead><tbody>
         ${rs.map(r=>{
           const marcada=this.sel.has(r.ot);
