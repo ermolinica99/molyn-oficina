@@ -678,6 +678,7 @@ body{font-family:'Work Sans',system-ui,sans-serif;background:var(--bg);color:var
         <button class="chip" onclick="Apr.reload()" style="background:var(--surf2);color:var(--ink)">↻ Actualizar</button>
       </div>
       <div id="aprLista" style="margin-top:12px"></div>
+      <div id="aprSust" style="margin-top:26px"></div>
     </div>
 
     <div class="content" id="view-inc" style="display:none">
@@ -2296,14 +2297,14 @@ const Prod = {
       @page{size:100mm 100mm;margin:0}
       body{margin:0;font-family:Arial}
       .et{width:100mm;height:100mm;box-sizing:border-box;padding:6mm;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;page-break-after:always}
-      .qr{width:52mm;height:52mm;margin-top:2mm}
-      .qr img,.qr canvas{width:52mm!important;height:52mm!important}
+      .qr{width:48mm;height:48mm;margin-top:2mm}
+      .qr img,.qr canvas{width:48mm!important;height:48mm!important}
       .sku{font-family:monospace;font-weight:bold;font-size:17pt;margin-top:3mm;text-align:center;word-break:break-all}
       .ot{color:#B85C38;font-weight:bold;font-size:20pt;margin-top:1mm}
       .fechas{margin-top:3mm;width:100%;border-top:1px solid #000;padding-top:2mm;display:flex;justify-content:space-between;font-size:10pt}
       .fechas .lbl{color:#555;font-size:8pt;text-transform:uppercase}
       .fechas .val{font-weight:bold;font-size:12pt}
-      .idu{font-size:8pt;color:#888;margin-top:2mm}
+      .idu{font-family:monospace;font-size:15pt;font-weight:bold;color:#000;margin-top:2mm}
       .parte{color:#7A3E8C;font-weight:bold;font-size:11pt;margin-top:1mm}
       </style></head><body>
       ${units.map(u=>{
@@ -4749,7 +4750,20 @@ const Auth = {
 const Apr = {
   // Planta guarda {tipo:'alta'|'baja', cantidad:+N}; los ajustes antiguos de Oficina usaban el signo de cantidad
   esAlta(aj){ return aj.tipo ? aj.tipo==='alta' : (Number(aj.cantidad)||0)>0; },
+  // etiquetas que ya no existían y en las que Planta consumió otra unidad de la misma OT (informativo, últimos 30 días)
+  async cargarSust(){
+    const box=$('#aprSust'); if(!box) return;
+    try{
+      const desde=new Date(Date.now()-30*86400000).toISOString();
+      const {data,error}=await sb.from('consumos_sustituidos').select('*').gte('created_at',desde).order('created_at',{ascending:false}).limit(60);
+      if(error||!data||!data.length){ box.innerHTML=''; return; }
+      box.innerHTML=`<div style="font-weight:800;font-size:15px;margin-bottom:4px">Etiquetas sustituidas en el consumo</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px">La etiqueta escaneada ya no existía y se consumió otra unidad de la misma OT. Últimos 30 días.</div>
+        <div class="card" style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;color:var(--muted);font-size:11px;text-transform:uppercase"><th style="padding:8px 14px">Cuándo</th><th>Etiqueta escaneada</th><th>Unidad consumida</th><th>Núcleo</th><th>Quién</th></tr></thead><tbody>${data.map(r=>`<tr style="border-top:1px solid var(--border)"><td style="padding:8px 14px;white-space:nowrap">${new Date(r.created_at).toLocaleString('es-ES',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</td><td style="font-family:'JetBrains Mono',monospace">${esc(r.etiqueta)}</td><td style="font-family:'JetBrains Mono',monospace">${esc(r.unidad_id)}</td><td style="font-family:'JetBrains Mono',monospace;font-size:12px">${esc(r.sku||'')}</td><td>${esc(r.usuario||'')}</td></tr>`).join('')}</tbody></table></div>`;
+    }catch(e){ box.innerHTML=''; }
+  },
   async reload(){
+    this.cargarSust();
     $('#aprLista').innerHTML='<div class="loading">Cargando…</div>';
     try{
       const {data,error}=await sb.from('ajustes_inventario').select('*').eq('estado','pendiente').order('created_at');
