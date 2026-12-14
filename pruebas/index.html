@@ -343,6 +343,7 @@ body{font-family:'Work Sans',system-ui,sans-serif;background:var(--bg);color:var
     <button class="nav" id="navInf" onclick="nav('inf')"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 18v-3M12 18v-6M16 18v-4"/></svg><span>Informes</span></button>
     <button class="nav" id="navApr" onclick="nav('apr')"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4L12 14.01l-3-3"/></svg><span>Aprobaciones</span></button>
     <button class="nav" id="navInc" onclick="nav('inc')"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>Incidencias</span><span class="insignia" id="incInsignia"></span></button>
+    <button class="nav" id="navReg" onclick="nav('reg')"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Registro</span></button>
     <div class="grp">Ajustes</div>
     <button class="nav" id="navPers" onclick="nav('pers')"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 7h7l-5.5 4 2 7L12 16l-6.5 4 2-7L2 9h7z"/></svg><span>Personalización</span></button>
     <button class="nav" id="navAlta" onclick="nav('alta')"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Alta masiva</span></button>
@@ -695,6 +696,15 @@ body{font-family:'Work Sans',system-ui,sans-serif;background:var(--bg);color:var
       <div id="incLista" style="margin-top:12px"></div>
     </div>
 
+    <div class="content" id="view-reg" style="display:none">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div><div class="h1">Registro de movimientos</div><div class="h1sub">Todo lo que se hace en las aplicaciones: quién, cuándo y qué cambió. Se borra a los 2 meses.</div></div>
+        <button class="chip" onclick="Reg.cargar(true)" style="background:var(--surf2);color:var(--ink)">↻ Actualizar</button>
+      </div>
+      <div id="regFiltros" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center"></div>
+      <div id="regLista" style="margin-top:12px"></div>
+    </div>
+
     <div class="content" id="view-alta" style="display:none">
       <div style="display:flex;align-items:flex-start;justify-content:space-between">
         <div><div class="h1">Alta masiva</div><div class="h1sub">Importa el catálogo (modelos y núcleos) desde un Excel</div></div>
@@ -740,7 +750,9 @@ const LOGO_B64="iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAYAAAD0eNT6AACROElEQVR4nOzdd3wc
 const SUPABASE_URL = ES_PRUEBAS ? "https://iqxstbjqjycsmlpdpwza.supabase.co" : "https://kmfdywyeesybqqfmfxys.supabase.co";
 const SUPABASE_KEY = ES_PRUEBAS ? "sb_publishable_2iYIXB64r_-To-qIP98npw_7m8cD5yO" : "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImttZmR5d3llZXN5YnFxZm1meHlzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQyNTA0MDMsImV4cCI6MjA5OTgyNjQwM30.dDrPPvqxqWBqFTA5FNC3YLAVK53nm8V2tn5JKHN9ve4";
 // la sesión es una cuenta real de Supabase (email + contraseña); como antes, dura lo que dure la pestaña
-const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storage:window.sessionStorage}});
+const _ascii=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,'?').slice(0,80);
+// cada petición lleva el nombre de quien actúa (x-actor): la base de datos lo anota en el registro de movimientos
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storage:window.sessionStorage},global:{fetch:(u,o)=>{ o=o||{}; const h=new Headers(o.headers||{}); try{ const a=(typeof Auth!=='undefined'&&Auth.user)?(Auth.user.nombre||Auth.user.email):''; if(a) h.set('x-actor',_ascii(a)); h.set('x-app','oficina'); }catch(e){} return fetch(u,{...o,headers:h}); }}});
 const $=s=>document.querySelector(s);
 // dura según el texto (los errores y los mensajes largos, p. ej. "Rompe las etiquetas…", más) y un aviso
 // anterior ya no oculta al siguiente antes de tiempo
@@ -1526,13 +1538,13 @@ const CONF_SUBVIEWS=['cDiario','cTurnos','cPuestos','cUsr','cLotes','cSinNucleo'
 function nav(v){
   const titulos={dash:'Dashboard',prod:'Producción',partes:'Partes lanzados',ot:'Órdenes de trabajo',
     cDiario:'Diario / Personalizado',cTurnos:'Turnos de trabajo',cPuestos:'Puestos de trabajo',cUsr:'Usuarios y costes',cLotes:'Lotes de fabricación',cSinNucleo:'Colchones sin núcleo',
-    inv:'Inventario físico',rec:'Recuentos',catalogo:'Producto',est:'Estándares',prodv:'Productividad',tsku:'Tiempo por núcleo',inf:'Informes',apr:'Aprobaciones',inc:'Incidencias',alta:'Alta masiva',pers:'Personalización'};
-  const navIds={dash:'navDash',prod:'navProd',partes:'navPartes',ot:'navOT',inv:'navInv',rec:'navRec',catalogo:'navCatalogo',est:'navEst',prodv:'navProdv',tsku:'navTsku',inf:'navInf',apr:'navApr',inc:'navInc',alta:'navAlta',pers:'navPers'};
+    inv:'Inventario físico',rec:'Recuentos',catalogo:'Producto',est:'Estándares',prodv:'Productividad',tsku:'Tiempo por núcleo',inf:'Informes',apr:'Aprobaciones',inc:'Incidencias',reg:'Registro de movimientos',alta:'Alta masiva',pers:'Personalización'};
+  const navIds={dash:'navDash',prod:'navProd',partes:'navPartes',ot:'navOT',inv:'navInv',rec:'navRec',catalogo:'navCatalogo',est:'navEst',prodv:'navProdv',tsku:'navTsku',inf:'navInf',apr:'navApr',inc:'navInc',reg:'navReg',alta:'navAlta',pers:'navPers'};
   if((ADMIN_VIEWS.has(v)||CONF_SUBVIEWS.includes(v)) && !Auth.esAdmin()){
     toast('No tienes permisos para abrir esta sección','err');
     v='dash';
   }
-  const todas=['dash','prod','partes','ot','inv','rec','catalogo','est','prodv','tsku','inf','apr','inc','alta','pers',...CONF_SUBVIEWS];
+  const todas=['dash','prod','partes','ot','inv','rec','catalogo','est','prodv','tsku','inf','apr','inc','reg','alta','pers',...CONF_SUBVIEWS];
   todas.forEach(k=>{
     const vw=document.getElementById('view-'+k); if(vw)vw.style.display=(v===k?'block':'none');
     const nb=document.getElementById(navIds[k]); if(nb)nb.classList.toggle('on',v===k);
@@ -1563,6 +1575,7 @@ function nav(v){
   if(v==='inf') Inf.load();
   if(v==='apr') Apr.reload();
   if(v==='inc') Soporte.verLista();
+  if(v==='reg') Reg.abrir();
   startViewAuto(v);
 }
 
@@ -5137,6 +5150,84 @@ const Atasc = {
       ${this.lista.slice(0,4).map(d=>`<div style="padding:7px 0;border-top:1px solid var(--border)"><b style="font-family:'JetBrains Mono',monospace">${esc(d.ot)}</b> · ${esc(d.nombre||d.sku||'')}<div style="font-size:11px;color:var(--muted)">${d.pend} de ${d.cant} pendientes · ${esc(this.nota(d.ot))}</div></div>`).join('')}
       ${n>4?`<div style="font-size:11px;color:var(--muted);padding-top:6px">y ${n-4} más…</div>`:''}
       <div style="border-top:1px solid var(--border);padding-top:8px;margin-top:6px;text-align:right"><a href="#" onclick="event.preventDefault();Atasc.ver()" style="color:var(--red);font-weight:700">Revisarlas →</a></div>`;
+  }
+};
+
+// ---- Registro de movimientos (solo usuario de soporte): lee registro_movimientos ----
+const Reg={
+  n:200, filtros:{q:'',actor:'',tabla:'',op:'',desde:'',hasta:''}, rows:[], limpiado:false, _t:null,
+  TABLAS:{unidades:'Unidades',ordenes:'Órdenes de trabajo',reservas:'Reservas',ajustes_inventario:'Ajustes de inventario',recuentos:'Recuentos',recuento_lineas:'Líneas de recuento',consumos_sustituidos:'Consumos sustituidos',partes_impresos:'Partes impresos',usuarios_oficina:'Usuarios de Oficina',usuarios:'Usuarios',puestos_trabajo:'Puestos',turnos:'Turnos',paradas:'Paradas',config:'Configuración',config_categorias:'Config. categorías',config_opciones:'Config. opciones',categorias_sin_nucleo:'Sin núcleo',lotes_programa:'Lotes',modelos:'Modelos',productos:'Productos',tiempos_sku:'Tiempos',turnos_plantilla:'Turnos plantilla'},
+  OPS:{INSERT:'Alta',UPDATE:'Cambio',DELETE:'Borrado'},
+  async abrir(){
+    this.pintarFiltros();
+    if(!this.limpiado){ this.limpiado=true; try{ await sb.rpc('limpiar_registro'); }catch(e){} }   // borra lo de más de 2 meses
+    await this.cargar(true);
+  },
+  pintarFiltros(){
+    const f=this.filtros, el=document.getElementById('regFiltros'); if(!el) return;
+    const inp='padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surf);color:var(--ink);font-size:12.5px';
+    el.innerHTML=`<input id="regQ" placeholder="OT o código (p. ej. OT00423)" value="${esc(f.q)}" style="${inp};width:200px" oninput="Reg.cambio()">
+      <input id="regActor" placeholder="Quién" value="${esc(f.actor)}" style="${inp};width:130px" oninput="Reg.cambio()">
+      <select id="regTabla" style="${inp}" onchange="Reg.cambio(true)"><option value="">Todo</option>${Object.keys(this.TABLAS).map(k=>`<option value="${k}"${f.tabla===k?' selected':''}>${this.TABLAS[k]}</option>`).join('')}</select>
+      <select id="regOp" style="${inp}" onchange="Reg.cambio(true)"><option value="">Alta/Cambio/Borrado</option>${Object.keys(this.OPS).map(k=>`<option value="${k}"${f.op===k?' selected':''}>${this.OPS[k]}</option>`).join('')}</select>
+      <input type="date" id="regDesde" value="${esc(f.desde)}" style="${inp}" onchange="Reg.cambio(true)" title="Desde">
+      <input type="date" id="regHasta" value="${esc(f.hasta)}" style="${inp}" onchange="Reg.cambio(true)" title="Hasta">`;
+  },
+  cambio(ya){
+    const g=id=>{ const e=document.getElementById(id); return e?e.value.trim():''; };
+    this.filtros={q:g('regQ'),actor:g('regActor'),tabla:g('regTabla'),op:g('regOp'),desde:g('regDesde'),hasta:g('regHasta')};
+    clearTimeout(this._t); this._t=setTimeout(()=>this.cargar(true),ya?0:400);
+  },
+  async cargar(reset){
+    if(reset===true) this.n=200;
+    const el=document.getElementById('regLista'); if(!el) return;
+    const f=this.filtros;
+    try{
+      let q=sb.from('registro_movimientos').select('*').order('at',{ascending:false}).order('id',{ascending:false}).limit(this.n);
+      if(f.q){ const t=f.q.toUpperCase().replace(/[%,()]/g,''); q=q.or(`ot.ilike.%${t}%,clave.ilike.%${t}%`); }
+      if(f.actor) q=q.ilike('actor','%'+f.actor.replace(/[%,()]/g,'')+'%');
+      if(f.tabla) q=q.eq('tabla',f.tabla);
+      if(f.op) q=q.eq('op',f.op);
+      if(f.desde) q=q.gte('at',new Date(f.desde+'T00:00:00').toISOString());
+      if(f.hasta) q=q.lte('at',new Date(f.hasta+'T23:59:59').toISOString());
+      const {data,error}=await q; if(error) throw error;
+      this.rows=data||[]; this.pintar();
+    }catch(e){
+      el.innerHTML='<div class="card" style="padding:14px;color:var(--red)">No se pudo leer el registro: '+esc(e.message||e)+'<br><span style="color:var(--muted);font-size:12px">Si es la primera vez, ejecuta registro_movimientos.sql en Supabase.</span></div>';
+    }
+  },
+  val(v){ if(v===null||v===undefined||v==='') return '—'; if(typeof v==='object') return JSON.stringify(v); return String(v); },
+  resumen(r){
+    const a=r.antes||{}, d=r.despues||{}, V=x=>this.val(x);
+    if(r.tabla==='unidades'&&r.op==='UPDATE'&&d.estado){
+      if(a.estado==='pendiente'&&d.estado==='stock') return 'Fabricada';
+      if(d.estado==='consumida') return 'Consumida';
+      return 'Estado: '+V(a.estado)+' → '+V(d.estado);
+    }
+    if(r.op==='INSERT'){
+      const campos=Object.keys(d).filter(k=>!['id','created_at'].includes(k)).slice(0,6).map(k=>k+': '+V(d[k]));
+      return (r.tabla==='unidades'?'Unidad creada':'Creado')+(campos.length?' · '+campos.join(' · '):'');
+    }
+    if(r.op==='DELETE'){
+      const campos=Object.keys(a).filter(k=>!['id','created_at'].includes(k)).slice(0,6).map(k=>k+': '+V(a[k]));
+      return (r.tabla==='unidades'?'Unidad borrada':'Borrado')+(campos.length?' · '+campos.join(' · '):'');
+    }
+    return Object.keys(d).map(k=>k+': '+V(a[k])+' → '+V(d[k])).join(' · ')||'—';
+  },
+  pintar(){
+    const el=document.getElementById('regLista'); if(!el) return;
+    if(!this.rows.length){ el.innerHTML='<div class="card" style="padding:16px;color:var(--muted)">Sin movimientos con esos filtros. El registro empieza a anotar cuando se ejecuta registro_movimientos.sql.</div>'; return; }
+    const fmt=ts=>{ const d=new Date(ts); return d.toLocaleDateString('es-ES',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',second:'2-digit'}); };
+    const col={INSERT:'var(--green)',UPDATE:'var(--blue)',DELETE:'var(--red)'};
+    const filas=this.rows.map(r=>`<tr style="border-top:1px solid var(--line);vertical-align:top">
+      <td style="padding:7px 10px;white-space:nowrap;font-size:12px">${esc(fmt(r.at))}</td>
+      <td style="padding:7px 10px;font-size:12px"><b>${esc(r.actor||'—')}</b>${r.app?`<div style="font-size:10px;color:var(--muted)">${esc(r.app)}</div>`:''}</td>
+      <td style="padding:7px 10px;font-size:12px;white-space:nowrap"><span style="color:${col[r.op]||'var(--ink)'};font-weight:700">${esc(this.OPS[r.op]||r.op)}</span><div style="font-size:10px;color:var(--muted)">${esc(this.TABLAS[r.tabla]||r.tabla)}</div></td>
+      <td style="padding:7px 10px;font-family:'JetBrains Mono',monospace;font-size:11.5px">${esc(r.clave||'')}</td>
+      <td style="padding:7px 10px;font-size:12px;word-break:break-word">${esc(this.resumen(r))}</td></tr>`).join('');
+    el.innerHTML=`<div class="card" style="padding:0;overflow:auto"><table style="width:100%;border-collapse:collapse">
+      <thead><tr style="text-align:left;font-size:10.5px;text-transform:uppercase;color:var(--muted)"><th style="padding:8px 10px">Cuándo</th><th style="padding:8px 10px">Quién</th><th style="padding:8px 10px">Qué</th><th style="padding:8px 10px">Registro</th><th style="padding:8px 10px">Detalle</th></tr></thead><tbody>${filas}</tbody></table></div>
+      ${this.rows.length>=this.n?`<div style="text-align:center;margin-top:10px"><button class="chip" onclick="Reg.n+=200;Reg.cargar()">Ver más</button></div>`:`<div style="text-align:center;margin-top:8px;color:var(--muted);font-size:12px">${this.rows.length} movimientos</div>`}`;
   }
 };
 
