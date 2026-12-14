@@ -2431,9 +2431,12 @@ const Partes = {
   },
 
   async anularOT(ot){
-    if(!confirm(`¿Anular la OT de núcleo ${ot}? Se borrarán sus unidades pendientes y quedará anulada. Las reservas que se queden sin núcleo siguen pendientes, sin OT, y las cubrirá el próximo parte (para quitar las de un modelo, usa su ✕).`)) return;
+    if(!confirm(`¿Anular la OT de núcleo ${ot}? Se borrarán sus unidades pendientes y quedará anulada. Las reservas que se queden sin núcleo siguen pendientes, sin OT, y las cubrirá el próximo parte (para quitar las de un modelo, usa su ✕).\n\nAvisa a Planta de que destruya las etiquetas ya impresas.`)) return;
+    const motivo=prompt('Motivo de la anulación (obligatorio, corto):','');
+    if(motivo===null) return;
+    if(!motivo.trim()){ toast('Escribe un motivo para anular','err'); return; }
     try{
-      const sueltas=await anularOTPorNumero(ot);
+      const sueltas=await anularOTPorNumero(ot,undefined,motivo.trim());
       toast('✓ OT '+ot+' anulada'+(sueltas?' · '+sueltas+' uds reservadas quedan pendientes sin OT':''),'ok');
       await this.reload(); await refrescarMet(true); OT.reload(); render();
     }catch(e){ toast('Error: '+(e.message||e),'err'); }
@@ -2522,7 +2525,7 @@ const OT = {
         fab:Math.max(0,(Number(o.cantidad)||0)-((cont[o.ot]||{}).pend||0)),
         prog:(String(o.sku||'').match(/^N\d{3}/)||[''])[0],
         lanzada:o.lanzada_at,cerrada:o.cerrada_at,parte_ref:o.parte_ref||null,
-        revisada_hasta:o.revisada_hasta||null,revisada_nota:o.revisada_nota||null}));
+        revisada_hasta:o.revisada_hasta||null,revisada_nota:o.revisada_nota||null,anulada_motivo:o.anulada_motivo||null,anulada_por:o.anulada_por||null}));
       // rellenar el selector de programas
       const progs=[...new Set(this.rows.map(r=>r.prog).filter(Boolean))].sort();
       const selP=$('#otProg');
@@ -2622,7 +2625,7 @@ const OT = {
           const marcada=this.sel.has(r.ot);
           return `<tr style="border-bottom:1px solid var(--border);${marcada?'background:#F5E7DF':''};cursor:${conSel?'pointer':'default'}" ${conSel?`onclick="OT.rowClick(event,'${esc(r.ot)}')"`:''}>
           ${conSel?`<td style="padding:9px 14px"><input type="checkbox" class="otchk" ${marcada?'checked':''} onclick="event.stopPropagation();OT.toggle('${esc(r.ot)}',this.checked)" style="width:16px;height:16px;accent-color:var(--terra)"></td>`:'<td></td>'}
-          <td style="padding:9px 14px;font-family:'JetBrains Mono',monospace;font-weight:700">${esc(r.ot)}${Atasc.map[r.ot]?`<div style="font-family:inherit;font-size:10px;color:var(--red);font-weight:700;margin-top:2px">⚠ ${esc(Atasc.nota(r.ot))}</div>`:(r.revisada_hasta&&new Date(r.revisada_hasta)>new Date()?`<div style="font-family:inherit;font-size:10px;color:var(--muted);font-weight:600;margin-top:2px">Revisada${r.revisada_nota?': '+esc(r.revisada_nota):''}</div>`:'')}</td>
+          <td style="padding:9px 14px;font-family:'JetBrains Mono',monospace;font-weight:700">${esc(r.ot)}${Atasc.map[r.ot]?`<div style="font-family:inherit;font-size:10px;color:var(--red);font-weight:700;margin-top:2px">⚠ ${esc(Atasc.nota(r.ot))}</div>`:(r.estado==='anulada'&&(r.anulada_motivo||r.anulada_por)?`<div style="font-family:inherit;font-size:10px;color:var(--red);font-weight:600;margin-top:2px">Anulada${r.anulada_por?' por '+esc(r.anulada_por):''}${r.anulada_motivo?': '+esc(r.anulada_motivo):''}</div>`:'')+(r.revisada_hasta&&new Date(r.revisada_hasta)>new Date()?`<div style="font-family:inherit;font-size:10px;color:var(--muted);font-weight:600;margin-top:2px">Revisada${r.revisada_nota?': '+esc(r.revisada_nota):''}</div>`:'')}</td>
           <td style="padding:9px 14px"><div style="font-family:'JetBrains Mono',monospace;font-size:12px">${esc(r.sku)}</div><div style="font-size:11px;color:var(--muted)">${esc(r.nombre||'')}</div></td>
           <td style="padding:9px 14px;text-align:center">${estBadge(r.estado)}</td>
           <td style="padding:9px 14px;text-align:center;font-family:'JetBrains Mono',monospace;color:var(--green);font-weight:700">${r.fab}</td>
@@ -5118,7 +5121,9 @@ async function ajustarOT(ot,ids){
   const restante=Math.max(0,(Number(ord&&ord.cantidad)||0)-ids.length), cambios={};
   if(restante>0) cambios.cantidad=restante; else if(uds.length) cambios.cantidad=uds.length;
   if(!pend){ cambios.estado=uds.length?'cerrada':'anulada'; cambios.cerrada_at=new Date().toISOString(); }
+  if(cambios.estado==='anulada'){ delete cambios.estado; delete cambios.cerrada_at; }
   if(Object.keys(cambios).length) chk(await sb.from('ordenes').update(cambios).eq('ot',ot));
+  if(!pend&&!uds.length) await marcarAnulada(ot,new Date().toISOString(),'Ajuste de inventario: se quitaron todas sus unidades');
   await soltarReservasSobrantes(ot);
   return ids.length;
 }
@@ -5714,7 +5719,14 @@ async function soltarReservasSobrantes(ot){
   }
   return total;
 }
-async function anularOTPorNumero(ot,now){
+// quién y por qué anula: se guarda en la OT (columnas anulada_por / anulada_motivo; sin ellas se anula igual)
+async function marcarAnulada(ot,now,motivo){
+  const por=(typeof Auth!=='undefined'&&Auth.user&&(Auth.user.nombre||Auth.user.email))||null;
+  const r=await sb.from('ordenes').update({estado:'anulada',cerrada_at:now,anulada_por:por,anulada_motivo:motivo||null}).eq('ot',ot);
+  if(r.error&&/anulada_(por|motivo)/.test(r.error.message||'')) chk(await sb.from('ordenes').update({estado:'anulada',cerrada_at:now}).eq('ot',ot));
+  else chk(r);
+}
+async function anularOTPorNumero(ot,now,motivo){
   now=now||new Date().toISOString();
   // respeta lo que ya esté fabricado (o consumido): solo se borran las unidades pendientes.
   // si queda algo fabricado, la OT se cierra con esa cantidad en vez de anularse del todo.
@@ -5724,7 +5736,7 @@ async function anularOTPorNumero(ot,now){
   if(fabricadas>0){
     chk(await sb.from('ordenes').update({estado:'cerrada',cantidad:fabricadas,cerrada_at:now}).eq('ot',ot));
   }else{
-    chk(await sb.from('ordenes').update({estado:'anulada',cerrada_at:now}).eq('ot',ot));
+    await marcarAnulada(ot,now,motivo||'Anulada desde un parte o reservas');
   }
   return soltarReservasSobrantes(ot);
 }
